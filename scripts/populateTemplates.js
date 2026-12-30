@@ -157,7 +157,8 @@ const updateTemplateWithData = async () => {
             console.log(index + 1, 'Document generated successfully at:', outputPath);
         });
     } catch (error) {
-        console.error('Error updating template:', error);
+        const message = String(error && error.message ? error.message : error);
+        console.error('Error updating template:', message.replace(/https?:\/\/[^\s<>"']+/gi, '[redacted URL]'));
         process.exitCode = 1;
     }
 };

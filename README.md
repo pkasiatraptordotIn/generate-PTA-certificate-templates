@@ -36,6 +36,8 @@ CSV_START_COLUMN_WINNERS=AV
 CSV_START_COLUMN_PARTICIPANTS=U
 ```
 
+Keep real URLs in your local `.env` for future reference. `.env` is untracked; commit only `.env.example` with placeholders. Checks should report whether settings exist without displaying their URLs, and generation errors redact URLs instead of dumping request objects. Previously committed `.env` versions remain in Git history; hiding a URL does not change Google Sheets publication permissions.
+
 `SHEET_REFERENCE_URL` is a bookkeeping link only; the generator does not read it. Use published CSV links, not `/edit` links. Check that CSV row 1 contains the certificate headers at the configured start column.
 
 Set each list's starting column independently:

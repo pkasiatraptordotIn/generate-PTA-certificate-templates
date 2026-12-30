@@ -3,14 +3,15 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const code=fs.readFileSync(path.join(__dirname,'populateTemplates.js'),'utf8');
 const record=(values={})=>({fullName:'Alex Example',grade:'2',awardType:'',artCategory:'Literature',school:'Example School',...values});
-async function simulate(participants,winners,grouped=false){
+async function simulate(participants,winners,grouped=false,fetchError=null){
  const warnings=[],writes=[],logs=[],errors=[];
  class Doc{render(data){this.data=data;}getZip(){return{generate:()=>Buffer.from(JSON.stringify(this.data))};}}
  const fakeFs={existsSync:()=>true,readFileSync:()=>Buffer.from('template'),writeFileSync:(file,buffer)=>writes.push({file,data:JSON.parse(buffer)})};
  const outputRoot=path.resolve(__dirname,'../certificates/2026-27');
- await vm.runInNewContext(code,{__dirname,Buffer,process:{env:{SHEET_URL_PARTICIPANTS:'p',SHEET_URL_WINNERS:'w',CERTIFICATE_YEAR:'2026-27',GROUP_CERTIFICATE_OF_PARTICIPATION_INTO_ONE:String(grouped)}},console:{log:(...args)=>logs.push(args),warn:(...args)=>warnings.push(args),error:(...args)=>errors.push(args)},require:name=>name==='dotenv'?{config:()=>{}}:name==='./fetchCsvData'?{fetchCsvData:async url=>url==='p'?participants:winners}:name==='fs'?fakeFs:name==='path'?path:name==='pizzip'?class Zip{}:name==='docxtemplater'?Doc:require(name)});
- assert.equal(errors.length,0);
- return{warnings,writes,logs,outputRoot};
+ const processStub={env:{SHEET_URL_PARTICIPANTS:'p',SHEET_URL_WINNERS:'w',CERTIFICATE_YEAR:'2026-27',GROUP_CERTIFICATE_OF_PARTICIPATION_INTO_ONE:String(grouped)}};
+ await vm.runInNewContext(code,{__dirname,Buffer,process:processStub,console:{log:(...args)=>logs.push(args),warn:(...args)=>warnings.push(args),error:(...args)=>errors.push(args)},require:name=>name==='dotenv'?{config:()=>{}}:name==='./fetchCsvData'?{fetchCsvData:async url=>{if(fetchError)throw fetchError;return url==='p'?participants:winners;}}:name==='fs'?fakeFs:name==='path'?path:name==='pizzip'?class Zip{}:name==='docxtemplater'?Doc:require(name)});
+ if (!fetchError) assert.equal(errors.length,0);
+ return{warnings,writes,logs,errors,outputRoot,exitCode:processStub.exitCode};
 }
 test('warns about same-name students without altering existing grouping',async()=>{
  const result=await simulate([record(),record({grade:'4',school:'Other School',artCategory:'Photography'})],[],true);
@@ -39,4 +40,12 @@ test('normal generation retains numbering starting at one and produces no warnin
  const result=await simulate([record(),record({fullName:'Bo Example',artCategory:'Photography'})],[]);
  assert.equal(result.warnings.length,0);
  assert.deepEqual(result.logs.filter(log=>log[1]==='Document generated successfully at:').map(log=>log[0]),[1,2]);
+});
+
+test('errors redact URLs and never dump raw request configuration',async()=>{
+ const url='https://example.invalid/private.csv?secret=synthetic-test';
+ const error=new Error('Request failed for '+url);error.config={url,headers:{Authorization:'synthetic-private-header'}};
+ const result=await simulate([],[],false,error);const logged=JSON.stringify(result.errors);
+ assert.match(logged,/\[redacted URL\]/);assert.ok(!logged.includes(url));assert.ok(!logged.includes('synthetic-private-header'));
+ assert.equal(result.exitCode,1);assert.equal(result.writes.length,0);
 });
