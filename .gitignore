@@ -2,3 +2,5 @@
 node_modules
 # Ignore everything inside the directory
 certificates/**/*.docx
+.env
+certificates/**/*.xlsx

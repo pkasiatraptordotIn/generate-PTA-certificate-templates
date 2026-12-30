@@ -35,14 +35,16 @@ const updateTemplateWithData = async () => {
         const templatePath = path.resolve(templateDir, 'template.docx');
 
         // Fetch CSV data
-        const jsonDataParticipants = await fetchCsvData(sheetURLParticipants);
-        const jsonDataWinners = await fetchCsvData(sheetURLWinners);
+        const jsonDataParticipants = await fetchCsvData(sheetURLParticipants, process.env.CSV_START_COLUMN_PARTICIPANTS || undefined);
+        const jsonDataWinners = await fetchCsvData(sheetURLWinners, process.env.CSV_START_COLUMN_WINNERS || undefined);
         console.log('Fetched Data Count Participants:', jsonDataParticipants.length);
         console.log('Fetched Data Count Winners:', jsonDataWinners.length);
 
         const jsonData = [...jsonDataWinners, ...jsonDataParticipants];
         // userhash for merging data
         const userMap = new Map();
+        const seenStudentDetails = new Map();
+        const generatedPaths = new Map();
 
         jsonData.forEach((data, index) => {
             const content = fs.readFileSync(templatePath, 'binary');
@@ -56,6 +58,16 @@ const updateTemplateWithData = async () => {
 
             const fullName = `${data.fullName}`;
             const formattedFullName = fullName.replace(/\s+/g, '-');
+
+            // Diagnostic warnings only: preserve the existing grouping and output behavior.
+            const studentDetails = JSON.stringify([data.grade, data.school]);
+            const seenStudent = seenStudentDetails.get(formattedFullName);
+            if (seenStudent && seenStudent.details !== studentDetails && !seenStudent.warned) {
+                console.warn('WARNING: Same name has different grade or school values; certificates may be merged or overwritten:', fullName);
+                seenStudent.warned = true;
+            } else if (!seenStudent) {
+                seenStudentDetails.set(formattedFullName, { details: studentDetails, warned: false });
+            }
 
             if (data.awardType == "Participating in ") {
                 data.awardType = "";
@@ -122,16 +134,31 @@ const updateTemplateWithData = async () => {
             const fileNameToSave = `${formattedFullName}-${participationOrAward}.docx`;
             const outputPath = path.resolve(certificateDir, fileNameToSave);
 
+            const previousOutput = generatedPaths.get(outputPath.toLowerCase());
+            const expectedParticipationUpdate = previousOutput && groupCertificateOfParticipationIntoOne &&
+                !data.awardType && !previousOutput.awardType && previousOutput.fullName === fullName &&
+                previousOutput.grade === data.grade && previousOutput.school === data.school;
+            if (previousOutput && !expectedParticipationUpdate) {
+                console.warn(`WARNING: Record ${index + 1} will overwrite the certificate from record ${previousOutput.record} in this run:`, outputPath);
+            }
+            if (/[\\/]/.test(fullName) || /[\\/]/.test(data.artCategory) || path.dirname(outputPath) !== path.resolve(certificateDir)) {
+                console.warn('WARNING: A name/category contains a path separator or changes the output folder:', outputPath);
+            }
+            generatedPaths.set(outputPath.toLowerCase(), {
+                record: index + 1, fullName, grade: data.grade, school: data.school, awardType: data.awardType
+            });
+
             if (fs.existsSync(outputPath)) {
                 console.log('       File already exists:', outputPath);
             }
             fs.writeFileSync(outputPath, outputBuffer);
 
 
-            console.log(index, 'Document generated successfully at:', outputPath);
+            console.log(index + 1, 'Document generated successfully at:', outputPath);
         });
     } catch (error) {
         console.error('Error updating template:', error);
+        process.exitCode = 1;
     }
 };
 

@@ -9,5 +9,12 @@
     "path": "^0.12.7",
     "pizzip": "^3.1.7",
     "streamifier": "^0.1.1"
+  },
+  "scripts": {
+    "prepare:data": "node scripts/prepareCertificateData.mjs",
+    "test:data": "node --test scripts/certificateData.test.mjs",
+    "test:format": "node --test scripts/formatCertificateSheets.test.cjs",
+    "test:csv": "node --test scripts/fetchCsvData.test.cjs",
+    "test:logs": "node --test scripts/populateTemplates.warnings.test.cjs"
   }
 }
